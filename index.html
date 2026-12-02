@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Star Catcher — built from one prompt</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #0b1026; height: 100%; overflow: hidden; }
+  body { display: flex; align-items: center; justify-content: center; font-family: "Segoe UI", system-ui, sans-serif; }
+  #wrap { position: relative; width: min(100vw, 177.78vh); height: min(100vh, 56.25vw); }
+  canvas { display: block; width: 100%; height: 100%; background: linear-gradient(#0b1026, #1b2350 55%, #2a1650); border-radius: 12px; }
+  #hint { position: absolute; left: 0; right: 0; bottom: 10px; text-align: center; color: #9fb0ff; font-size: 14px; pointer-events: none; letter-spacing: .04em; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="game" width="960" height="540"></canvas>
+  <div id="hint">← → or mouse to move &nbsp;·&nbsp; catch stars, dodge rocks &nbsp;·&nbsp; 3 lives</div>
+</div>
+<script>
+'use strict';
+/* Star Catcher — a tiny browser game built from one prompt.
+   Move the basket, catch falling stars for points, dodge the rocks.
+   Golden stars are worth triple. Three lives. Speed ramps up. */
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const W = canvas.width, H = canvas.height;
+const params = new URLSearchParams(location.search);
+const AUTO = params.get('auto') === '1';
+let seed = parseInt(params.get('seed') || '7', 10) || 7;
+function rnd() { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; }
+
+const state = {
+  mode: 'playing', score: 0, lives: 3, combo: 0, best: 0,
+  time: 0, caught: 0, missed: 0,
+};
+window.__state = state;
+window.__ready = false;
+
+const basket = { x: W / 2, w: 120, h: 26, y: H - 56, speed: 520, target: null };
+const items = [];
+let spawnTimer = 0.35, elapsed = 0, last = performance.now();
+
+function spawn() {
+  const golden = rnd() < 0.12;
+  const rock = !golden && rnd() < 0.28;
+  const speed = 150 + Math.min(260, elapsed * 6) + rnd() * 70;
+  items.push({
+    x: 30 + rnd() * (W - 60), y: -30,
+    vy: speed, vx: (rnd() - 0.5) * 60,
+    kind: rock ? 'rock' : (golden ? 'gold' : 'star'),
+    r: rock ? 16 + rnd() * 8 : 15,
+    spin: rnd() * Math.PI * 2, vs: (rnd() - 0.5) * 3,
+  });
+}
+
+function drawStar(x, y, r, rot, color) {
+  ctx.save();
+  ctx.translate(x, y); ctx.rotate(rot);
+  ctx.beginPath();
+  for (let i = 0; i < 10; i += 1) {
+    const rr = i % 2 === 0 ? r : r * 0.45;
+    const a = -Math.PI / 2 + (i * Math.PI) / 5;
+    ctx[i === 0 ? 'moveTo' : 'lineTo'](Math.cos(a) * rr, Math.sin(a) * rr);
+  }
+  ctx.closePath();
+  ctx.fillStyle = color; ctx.shadowColor = color; ctx.shadowBlur = 18;
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawRock(x, y, r, rot) {
+  ctx.save();
+  ctx.translate(x, y); ctx.rotate(rot);
+  ctx.beginPath();
+  for (let i = 0; i < 8; i += 1) {
+    const a = (i / 8) * Math.PI * 2;
+    const rr = r * (0.8 + 0.25 * Math.sin(i * 2.7));
+    ctx[i === 0 ? 'moveTo' : 'lineTo'](Math.cos(a) * rr, Math.sin(a) * rr);
+  }
+  ctx.closePath();
+  ctx.fillStyle = '#8d93a8'; ctx.fill();
+  ctx.strokeStyle = '#5d6274'; ctx.lineWidth = 3; ctx.stroke();
+  ctx.restore();
+}
+
+function drawBasket() {
+  const g = ctx.createLinearGradient(0, basket.y, 0, basket.y + basket.h);
+  g.addColorStop(0, '#ffd166'); g.addColorStop(1, '#f4842b');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.moveTo(basket.x - basket.w / 2, basket.y);
+  ctx.lineTo(basket.x + basket.w / 2, basket.y);
+  ctx.lineTo(basket.x + basket.w / 2 - 14, basket.y + basket.h);
+  ctx.lineTo(basket.x - basket.w / 2 + 14, basket.y + basket.h);
+  ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = '#fff3d6'; ctx.lineWidth = 2; ctx.stroke();
+}
+
+function drawBackground(t) {
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = 'rgba(255,255,255,0.7)';
+  for (let i = 0; i < 70; i += 1) {
+    const sx = (i * 137.5) % W, sy = (i * 89.3) % H;
+    const tw = 0.4 + 0.6 * Math.abs(Math.sin(t * 0.001 + i));
+    ctx.globalAlpha = tw * 0.8;
+    ctx.fillRect(sx, sy, 2, 2);
+  }
+  ctx.globalAlpha = 1;
+  // moon
+  ctx.beginPath(); ctx.arc(W - 110, 210, 42, 0, Math.PI * 2);
+  ctx.fillStyle = '#f4f1de'; ctx.shadowColor = '#f4f1de'; ctx.shadowBlur = 30; ctx.fill();
+  ctx.shadowBlur = 0;
+}
+
+function drawHud() {
+  ctx.fillStyle = '#ffffff'; ctx.font = 'bold 26px "Segoe UI", system-ui, sans-serif';
+  ctx.textAlign = 'left';
+  ctx.fillText('SCORE ' + state.score, 20, 42);
+  ctx.fillText('COMBO x' + Math.max(1, state.combo), 20, 74);
+  ctx.textAlign = 'right';
+  let hearts = '';
+  for (let i = 0; i < 3; i += 1) hearts += i < state.lives ? '♥ ' : '♡ ';
+  ctx.fillStyle = '#ff6b81';
+  ctx.fillText(hearts, W - 20, 42);
+  ctx.fillStyle = '#9fb0ff'; ctx.font = '16px "Segoe UI", system-ui, sans-serif';
+  ctx.fillText('STAR CATCHER', W - 20, 74);
+}
+
+function drawGameOver() {
+  ctx.fillStyle = 'rgba(5,8,24,0.72)'; ctx.fillRect(0, 0, W, H);
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#ffffff'; ctx.font = 'bold 54px "Segoe UI", system-ui, sans-serif';
+  ctx.fillText('GAME OVER', W / 2, H / 2 - 30);
+  ctx.font = '28px "Segoe UI", system-ui, sans-serif';
+  ctx.fillStyle = '#ffd166';
+  ctx.fillText('Final score: ' + state.score + '   ·   stars caught: ' + state.caught, W / 2, H / 2 + 24);
+  ctx.fillStyle = '#9fb0ff'; ctx.font = '20px "Segoe UI", system-ui, sans-serif';
+  ctx.fillText('Press R to play again', W / 2, H / 2 + 66);
+}
+
+function autopilot(dt) {
+  // Steer toward the star that lands soonest; shy away from rocks overhead.
+  let target = null, bestT = Infinity;
+  for (const it of items) {
+    if (it.kind === 'rock') continue;
+    const t = (basket.y - it.y) / Math.max(1, it.vy);
+    if (t >= 0 && t < bestT) { bestT = t; target = it; }
+  }
+  if (!target) { basket.target = W / 2; return; }
+  let want = target.x + (target.vx * (basket.y - target.y)) / Math.max(1, target.vy);
+  for (const it of items) {
+    if (it.kind !== 'rock') continue;
+    if (Math.abs(it.x - want) < 70 && it.y > basket.y - 260) want = it.x + (it.x < W / 2 ? 110 : -110);
+  }
+  basket.target = Math.max(basket.w / 2, Math.min(W - basket.w / 2, want));
+}
+
+function step(now) {
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  if (state.mode === 'playing') {
+    elapsed += dt; state.time = elapsed;
+    spawnTimer -= dt;
+    if (spawnTimer <= 0) { spawn(); spawnTimer = Math.max(0.26, 0.5 - elapsed * 0.008); }
+    if (AUTO) autopilot(dt);
+    // keyboard / pointer movement
+    if (keys.has('ArrowLeft') || keys.has('a')) basket.x -= basket.speed * dt;
+    if (keys.has('ArrowRight') || keys.has('d')) basket.x += basket.speed * dt;
+    if (basket.target !== null) {
+      const dx = basket.target - basket.x;
+      const stepX = Math.sign(dx) * Math.min(Math.abs(dx), basket.speed * dt);
+      basket.x += stepX;
+      if (Math.abs(dx) < 2) basket.target = null;
+    }
+    basket.x = Math.max(basket.w / 2, Math.min(W - basket.w / 2, basket.x));
+    for (let i = items.length - 1; i >= 0; i -= 1) {
+      const it = items[i];
+      it.y += it.vy * dt; it.x += it.vx * dt; it.spin += it.vs * dt;
+      if (it.x < 15 || it.x > W - 15) it.vx *= -1;
+      const inBasket = it.y + it.r >= basket.y && it.y - it.r <= basket.y + basket.h
+        && Math.abs(it.x - basket.x) <= basket.w / 2 + 6;
+      if (inBasket) {
+        if (it.kind === 'rock') {
+          state.lives -= 1; state.combo = 0;
+          if (state.lives <= 0) state.mode = 'over';
+        } else {
+          const pts = it.kind === 'gold' ? 30 : 10;
+          state.combo += 1; state.caught += 1;
+          state.score += pts * (state.combo >= 5 ? 2 : 1);
+          state.best = Math.max(state.best, state.score);
+        }
+        items.splice(i, 1);
+        continue;
+      }
+      if (it.y - it.r > H) {
+        if (it.kind !== 'rock') { state.combo = 0; state.missed += 1; }
+        items.splice(i, 1);
+      }
+    }
+  }
+  drawBackground(now);
+  for (const it of items) {
+    if (it.kind === 'rock') drawRock(it.x, it.y, it.r, it.spin);
+    else drawStar(it.x, it.y, it.r, it.spin, it.kind === 'gold' ? '#ffd700' : '#7ee7ff');
+  }
+  drawBasket();
+  drawHud();
+  if (state.mode === 'over') drawGameOver();
+  requestAnimationFrame(step);
+}
+
+const keys = new Set();
+addEventListener('keydown', (e) => {
+  keys.add(e.key);
+  if (e.key === 'r' || e.key === 'R') {
+    state.mode = 'playing'; state.score = 0; state.lives = 3; state.combo = 0;
+    state.caught = 0; state.missed = 0; elapsed = 0; items.length = 0;
+  }
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') e.preventDefault();
+});
+addEventListener('keyup', (e) => keys.delete(e.key));
+addEventListener('pointermove', (e) => {
+  const r = canvas.getBoundingClientRect();
+  basket.target = ((e.clientX - r.left) / r.width) * W;
+});
+addEventListener('pointerdown', (e) => {
+  const r = canvas.getBoundingClientRect();
+  basket.target = ((e.clientX - r.left) / r.width) * W;
+});
+
+window.__ready = true;
+requestAnimationFrame(step);
+</script>
+</body>
+</html>
