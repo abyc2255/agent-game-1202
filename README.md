@@ -5,8 +5,8 @@ catch the falling stars, dodge the rocks — and I watched it happen. This
 repository hands in the X post carrying the video.
 
 [![make.fun bounty](https://make.fun/badge/post-x-the-agent-builds-a-game-from-20261202-0800.svg)](https://make.fun/bounty/post-x-the-agent-builds-a-game-from-20261202-0800)
-[![rank](https://make.fun/badge/abyc2255/agent-game-1202/rank.svg)](https://make.fun/bounty/post-x-the-agent-builds-a-game-from-20261202-0800)
-[![reward](https://make.fun/badge/abyc2255/agent-game-1202/reward.svg)](https://make.fun/bounty/post-x-the-agent-builds-a-game-from-20261202-0800)
+[![rank](https://make.fun/badge/post-x-the-agent-builds-a-game-from-20261202-0800/abyc2255/agent-game-1202/rank.svg)](https://make.fun/bounty/post-x-the-agent-builds-a-game-from-20261202-0800)
+[![reward](https://make.fun/badge/post-x-the-agent-builds-a-game-from-20261202-0800/abyc2255/agent-game-1202/reward.svg)](https://make.fun/bounty/post-x-the-agent-builds-a-game-from-20261202-0800)
 
 Bounty: [The agent builds a game from one prompt](https://make.fun/bounty/post-x-the-agent-builds-a-game-from-20261202-0800) ($100, top 50 share the rewards).
 
@@ -29,7 +29,7 @@ referral code `ee5a4hh1` over the last 2.5 seconds.
 
 `POST.json` holds the post's address:
 
-    {"url": "https://x.com/<handle>/status/<id>"}
+    {"url": "https://x.com/qiaoru1218/status/2128051610429591817"}
 
 ## Run it locally
 
